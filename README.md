@@ -9,6 +9,10 @@
 - [공개 게임](https://flick-slice-rhythm.every.chatgpt.site/)
 - [75초 실제 모바일 플레이 데모](https://flick-slice-rhythm.every.chatgpt.site/flick-strike-demo.mp4)
 
+## 제작 도구
+
+- **Suno** — 게임에 수록된 네 곡을 제작했습니다. FLICK STRIKE, NEON COLLISION, MOONSTEP, CHASING THE SIGNAL.
+
 ## 현재 게임 규칙
 
 - 방향은 위·아래·왼쪽·오른쪽과 네 대각선까지 여덟 가지입니다.
