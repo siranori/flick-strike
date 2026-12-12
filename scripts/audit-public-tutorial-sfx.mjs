@@ -1,0 +1,104 @@
+import assert from "node:assert/strict";
+import WebSocket from "ws";
+
+const endpoint=process.env.CDP_ENDPOINT??"http://127.0.0.1:9223";
+const url=process.argv[2]??"https://flick-slice-rhythm.every.chatgpt.site/";
+const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+const target=await fetch(`${endpoint}/json/new?${encodeURIComponent("about:blank")}`,{method:"PUT"}).then(response=>response.json());
+const socket=new WebSocket(target.webSocketDebuggerUrl);
+await new Promise((resolve,reject)=>{socket.once("open",resolve);socket.once("error",reject)});
+let commandId=0;
+const pending=new Map(),errors=[];
+const send=(method,params={})=>new Promise((resolve,reject)=>{const id=++commandId;pending.set(id,{resolve,reject});socket.send(JSON.stringify({id,method,params}))});
+socket.on("message",raw=>{
+  const message=JSON.parse(raw.toString());
+  if(message.id){const item=pending.get(message.id);if(!item)return;pending.delete(message.id);if(message.error)item.reject(new Error(message.error.message));else item.resolve(message.result)}
+  else if(message.method==="Runtime.exceptionThrown")errors.push(message.params.exceptionDetails?.text??"Runtime exception");
+  else if(message.method==="Log.entryAdded"&&message.params.entry.level==="error")errors.push(message.params.entry.text);
+});
+const evaluate=expression=>send("Runtime.evaluate",{expression,awaitPromise:true,returnByValue:true}).then(result=>result.result.value);
+const waitFor=async(expression,label,attempts=240)=>{for(let attempt=0;attempt<attempts;attempt++){if(await evaluate(expression).catch(()=>false))return;await delay(50)}throw new Error(`Timed out waiting for ${label}`)};
+const moveBall=async(x,y)=>{
+  const center=await evaluate(`(()=>{const rect=document.querySelector(".arena")?.getBoundingClientRect();return rect?{x:rect.left+rect.width/2,y:rect.top+rect.height/2}:null})()`);
+  assert.ok(center,"arena center was not found");
+  await send("Input.dispatchMouseEvent",{type:"mouseMoved",x:center.x+x,y:center.y+y,button:"none",buttons:0,pointerType:"mouse"});
+};
+const moveUntil=async(x,y,expression,label,attempts=160)=>{for(let attempt=0;attempt<attempts;attempt++){await moveBall(x,y);if(await evaluate(expression).catch(()=>false))return;await delay(55)}throw new Error(`Timed out moving the ball while waiting for ${label}`)};
+const fastMoveUntil=async(x,y,expression,label,attempts=160)=>{for(let attempt=0;attempt<attempts;attempt++){const pulse=attempt%2===0?1:.62;await moveBall(x*pulse,y*pulse);if(await evaluate(expression).catch(()=>false))return;await delay(34)}throw new Error(`Timed out moving the ball quickly while waiting for ${label}`)};
+
+try{
+  await Promise.all([send("Page.enable"),send("Runtime.enable"),send("Log.enable")]);
+  await send("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:3,mobile:true});
+  await send("Page.addScriptToEvaluateOnNewDocument",{source:`(()=>{
+    const Native=globalThis.AudioContext||globalThis.webkitAudioContext;
+    globalThis.__sfxAudit={decodes:0,starts:0,ended:0,durations:[],plays:[],resumes:0};globalThis.__sfxGains=[];globalThis.__sfxContexts=[];
+    if(!Native)return;
+    const resume=Native.prototype.resume;
+    Native.prototype.resume=function(...args){__sfxAudit.resumes++;return resume.apply(this,args)};
+    const decode=Native.prototype.decodeAudioData;
+    Native.prototype.decodeAudioData=function(...args){const result=decode.apply(this,args);if(result?.then)return result.then(buffer=>{__sfxAudit.decodes++;__sfxAudit.durations.push(buffer.duration);return buffer});return result};
+    const createGain=Native.prototype.createGain;
+    Native.prototype.createGain=function(){const gain=createGain.call(this);if(!__sfxContexts.includes(this))__sfxContexts.push(this);__sfxGains.push(gain);return gain};
+    const create=Native.prototype.createBufferSource;
+    Native.prototype.createBufferSource=function(){const source=create.call(this),start=source.start;source.start=function(...args){__sfxAudit.starts++;if(source.buffer)__sfxAudit.durations.push(source.buffer.duration);__sfxAudit.plays.push({duration:source.buffer?.duration??0,rate:source.playbackRate.value,gain:__sfxGains.at(-1)?.gain.value??0});source.addEventListener("ended",()=>__sfxAudit.ended++,{once:true});return start.apply(source,args)};return source};
+  })()`});
+  await send("Page.navigate",{url});
+  await waitFor(`!![...document.querySelectorAll("button")].find(item=>item.textContent.includes("체험 튜토리얼")&&!item.disabled)`,"tutorial button");
+  assert.equal(await evaluate(`(()=>{const button=[...document.querySelectorAll("button")].find(item=>item.textContent.includes("체험 튜토리얼"));button?.click();return!!button})()`),true);
+  await waitFor(`document.querySelector("main")?.classList.contains("phase-tutorial-intro")`,"tutorial overview");
+  assert.equal(await evaluate(`(()=>{const button=[...document.querySelectorAll("button")].find(item=>item.textContent.includes("연습 시작"));button?.click();return!!button})()`),true);
+  await waitFor(`document.querySelector("main")?.classList.contains("phase-tutorial")`,"tutorial practice");
+  await waitFor(`document.querySelector(".game-cube.is-lit[aria-label]")?.getAttribute("aria-label")==="→ 타격"`,"tutorial hit window");
+  await moveUntil(82,0,`document.querySelector(".game-cube[aria-label]")?.getAttribute("aria-label")==="← 타격"`,"left hit tutorial",80);
+  await waitFor(`document.querySelector(".game-cube.is-lit[aria-label]")?.getAttribute("aria-label")==="← 타격"`,"left hit window");
+  await moveUntil(-82,0,`document.querySelector(".game-cube[aria-label]")?.getAttribute("aria-label")==="↑ 타격"`,"up hit tutorial",80);
+  await waitFor(`document.querySelector(".game-cube.is-lit[aria-label]")?.getAttribute("aria-label")==="↑ 타격"`,"up hit window");
+  await moveUntil(0,-82,`document.querySelector(".game-cube[aria-label]")?.getAttribute("aria-label")==="↓ 타격"`,"down hit tutorial",80);
+  await waitFor(`document.querySelector(".game-cube.is-lit[aria-label]")?.getAttribute("aria-label")==="↓ 타격"`,"down hit window");
+  await moveUntil(0,82,`document.querySelector(".tutorial-visual-guide")?.classList.contains("is-strong")`,"strong hit tutorial",80);
+  await waitFor(`document.querySelector(".game-cube.is-lit[aria-label]")?.getAttribute("aria-label")==="→ 타격"`,"strong hit window");
+  await fastMoveUntil(110,0,`document.querySelector(".tutorial-visual-guide")?.classList.contains("guide-ring")`,"ring tutorial",120);
+  await waitFor(`document.querySelector(".ring-tunnel")?.getAttribute("aria-label")==="링 통과"`,"ring tunnel");
+  await moveUntil(110,110,`document.querySelector(".feedback")?.textContent==="MISS"`,"deliberately missed ring tunnel",180);
+  const ringsAfterMiss=await evaluate(`globalThis.__sfxAudit.plays.filter(item=>item.rate>1).length`);
+  assert.equal(ringsAfterMiss,0,"a missed tunnel played a ring-pass sound");
+  await delay(850);
+  await waitFor(`document.querySelector(".ring-tunnel")?.getAttribute("aria-label")==="링 통과"`,"retried ring tunnel");
+  const ringResumesBefore=await evaluate(`globalThis.__sfxAudit.resumes`);
+  assert.equal(await evaluate(`(async()=>{const context=globalThis.__sfxContexts[0];if(!context)return "missing";await context.suspend();return context.state})()`),"suspended","could not suspend SFX before the ring retry");
+  await moveUntil(0,-68,`document.querySelector(".tutorial-visual-guide")?.classList.contains("guide-wall")`,"wall tutorial",120);
+  assert.equal(await evaluate(`globalThis.__sfxContexts[0]?.state??"missing"`),"running","the first successful ring did not resume SFX");
+  assert.ok(await evaluate(`globalThis.__sfxAudit.resumes>${ringResumesBefore}`),"the ring retry never called AudioContext.resume");
+  await moveUntil(-104,0,`document.querySelector(".feedback")?.textContent==="MISS"`,"deliberately hit tutorial wall",180);
+  const dodgesAfterMiss=await evaluate(`globalThis.__sfxAudit.plays.filter(item=>item.duration<.3).length`);
+  assert.equal(dodgesAfterMiss,0,"a wall collision played a dodge sound");
+  await delay(850);
+  await waitFor(`document.querySelector(".dodge-wall")?.getAttribute("aria-label")==="왼쪽 벽"`,"retried tutorial wall");
+  const dodgeResumesBefore=await evaluate(`globalThis.__sfxAudit.resumes`);
+  assert.equal(await evaluate(`(async()=>{const context=globalThis.__sfxContexts[0];if(!context)return "missing";await context.suspend();return context.state})()`),"suspended","could not suspend SFX before the wall retry");
+  await moveUntil(104,0,`document.querySelector(".tutorial-complete")?.textContent.includes("실전")`,"tutorial completion",120);
+  assert.equal(await evaluate(`globalThis.__sfxContexts[0]?.state??"missing"`),"running","the successful dodge did not resume SFX");
+  assert.ok(await evaluate(`globalThis.__sfxAudit.resumes>${dodgeResumesBefore}`),"the dodge retry never called AudioContext.resume");
+  await waitFor(`document.querySelector(".tutorial-complete")?.textContent.includes("실전")`,"tutorial completion",300);
+  await delay(900);
+  const audit=await evaluate(`({...globalThis.__sfxAudit,transients:document.querySelectorAll(".hit-wave-pool.is-active,.dodge-wave-pair,.reward-effect.is-ring,.hit-flyoff").length})`);
+  assert.equal(audit.decodes,3,`decoded ${audit.decodes} SFX buffers`);
+  assert.equal(audit.ended,audit.starts,`${audit.starts-audit.ended} reward sounds remained active`);
+  assert.equal(audit.transients,0,`${audit.transients} transient effects remained`);
+  assert.ok(audit.durations.every(duration=>duration>.2&&duration<.5),`unexpected SFX duration ${audit.durations}`);
+  const hits=audit.plays.filter(item=>item.duration>.33&&item.rate<=1),rings=audit.plays.filter(item=>item.rate>1),dodge=audit.plays.find(item=>item.duration<.3);
+  assert.ok(hits.length>=5&&hits.length<=8,`tutorial played ${hits.length} hit sounds including retries`);
+  assert.equal(audit.starts,hits.length+8,"tutorial played an unclassified reward sound");
+  assert.ok(hits.every(item=>Math.abs(item.gain-1.05)<.001||Math.abs(item.gain-1.2)<.001),"tutorial used an unexpected hit gain");
+  assert.ok(hits.some(item=>Math.abs(item.gain-1.05)<.001),"tutorial did not play a normal-hit sound");
+  assert.ok(hits.some(item=>Math.abs(item.gain-1.2)<.001),"tutorial did not play a strong-hit sound");
+  assert.equal(rings.length,7,"tutorial did not play seven distinct ring sounds");
+  assert.ok(rings.every(item=>Math.abs(item.gain-1.12)<.001),"tutorial used the wrong ring gain");
+  assert.ok(Math.abs((dodge?.gain??0)-1)<.001,"tutorial used the wrong dodge gain");
+  assert.ok(audit.resumes>=2,`tutorial resumed suspended SFX only ${audit.resumes} times`);
+  assert.deepEqual(errors,[]);
+  console.log(JSON.stringify({tutorial:"complete",ringsAfterMiss,dodgesAfterMiss,...audit,errors}));
+}finally{
+  socket.close();
+  await fetch(`${endpoint}/json/close/${target.id}`).catch(()=>{});
+}
