@@ -8,6 +8,10 @@ FLICK/STRIKE is a browser-based 3D rhythm game. Move a neon ball to strike direc
 
 [Play in your browser](https://flick-slice-rhythm.every.chatgpt.site/) · [Watch the mobile gameplay demo](https://flick-slice-rhythm.every.chatgpt.site/flick-strike-demo.mp4) · [Official finalist announcement](https://openaigame2026.com/ko/news/shortlisted-teams)
 
+## Gameplay preview
+
+![FLICK/STRIKE gameplay showing cube impact effects, wall dodges, and ring runs](docs/gameplay.gif)
+
 ## How to play
 
 1. Choose `노래 고르기` (Choose a song), pick a track and difficulty, then select `게임 시작` (Start game).

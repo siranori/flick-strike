@@ -11,6 +11,10 @@
 - [공개 게임](https://flick-slice-rhythm.every.chatgpt.site/)
 - [75초 실제 모바일 플레이 데모](https://flick-slice-rhythm.every.chatgpt.site/flick-strike-demo.mp4)
 
+## 플레이 화면
+
+![FLICK/STRIKE 실제 플레이: 큐브 타격 효과, 벽 회피, 링 통과](docs/gameplay.gif)
+
 ## 제작 도구
 
 - **Suno** — 게임에 수록된 네 곡을 제작했습니다. FLICK STRIKE, NEON COLLISION, MOONSTEP, CHASING THE SIGNAL.
