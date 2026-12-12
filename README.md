@@ -1,5 +1,7 @@
 # FLICK/STRIKE
 
+**한국어** · [English](README.en.md)
+
 **OpenAI Game Builders Seoul 2026 Track 1 본선 진출작 · 팀 FLICKER**
 
 [공식 본선 진출작 발표](https://openaigame2026.com/ko/news/shortlisted-teams)
